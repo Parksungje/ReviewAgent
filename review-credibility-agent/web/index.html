@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>리뷰 검수기 — 별점과 내용이 얼마나 다른가</title>
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style>
+:root{
+  --ink:#1B1F2A;
+  --ink-soft:#5A6273;
+  --paper:#E8EBF0;
+  --card:#FFFFFF;
+  --line:#D3D8E2;
+  --claim:#E9971B;      /* 표시된 별점 */
+  --measured:#3A63C4;   /* 본문 환산 별점 */
+  --alert:#BE3F38;
+  --ok:#2F7A63;
+  --radius:10px;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0;
+  background:var(--paper);
+  color:var(--ink);
+  font-family:"Pretendard Variable",Pretendard,-apple-system,"Apple SD Gothic Neo",
+              "Malgun Gothic","Noto Sans KR",sans-serif;
+  font-size:16px;
+  line-height:1.65;
+  font-variant-numeric:tabular-nums;
+}
+.wrap{max-width:760px;margin:0 auto;padding:48px 20px 96px}
+
+/* ---------- 헤더 ---------- */
+header{margin-bottom:36px}
+h1{
+  font-size:clamp(30px,6vw,44px);
+  font-weight:800;
+  letter-spacing:-.03em;
+  line-height:1.2;
+  margin:0 0 12px;
+}
+.lede{margin:0;color:var(--ink-soft);max-width:52ch}
+
+/* ---------- 입력 ---------- */
+.panel{
+  background:var(--card);
+  border:1px solid var(--line);
+  border-radius:var(--radius);
+  padding:20px;
+}
+textarea{
+  width:100%;
+  min-height:190px;
+  resize:vertical;
+  border:1px solid var(--line);
+  border-radius:6px;
+  padding:14px;
+  font:inherit;
+  font-size:15px;
+  line-height:1.6;
+  color:var(--ink);
+  background:#FCFCFD;
+}
+textarea:focus-visible,button:focus-visible,select:focus-visible{
+  outline:2px solid var(--measured);outline-offset:2px;
+}
+.controls{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:14px}
+button{
+  font:inherit;font-weight:600;cursor:pointer;
+  border-radius:6px;border:1px solid transparent;padding:10px 18px;
+  transition:background .12s ease;
+}
+.primary{background:var(--ink);color:#fff}
+.primary:hover:not(:disabled){background:#2C3342}
+.primary:disabled{opacity:.45;cursor:not-allowed}
+.ghost{background:transparent;border-color:var(--line);color:var(--ink-soft)}
+.ghost:hover{background:#F2F4F8}
+select{font:inherit;padding:9px 10px;border:1px solid var(--line);border-radius:6px;background:#fff}
+.hint{color:var(--ink-soft);font-size:13.5px;margin-left:auto}
+
+/* ---------- 결과 ---------- */
+#result{margin-top:32px}
+#result[hidden]{display:none}
+.verdict{
+  background:var(--card);border:1px solid var(--line);
+  border-radius:var(--radius);padding:24px;margin-bottom:18px;
+}
+.trust-row{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+.trust-num{font-size:52px;font-weight:800;letter-spacing:-.04em;line-height:1}
+.trust-of{color:var(--ink-soft);font-size:15px}
+.verdict p{margin:10px 0 0;color:var(--ink-soft)}
+.meter{height:6px;background:#E4E8EF;border-radius:3px;margin-top:18px;overflow:hidden}
+.meter span{display:block;height:100%;border-radius:3px;transition:width .5s ease}
+
+/* 괴리 게이지 — 이 페이지의 주인공 */
+.gap-block{
+  background:var(--card);border:1px solid var(--line);
+  border-radius:var(--radius);padding:24px 24px 20px;margin-bottom:18px;
+}
+.gap-title{font-weight:700;margin:0 0 26px}
+.scale{position:relative;height:70px;margin:0 34px}
+.rail{position:absolute;top:34px;left:0;right:0;height:2px;background:var(--line)}
+.tick{position:absolute;top:30px;width:1px;height:10px;background:var(--line)}
+.tick b{
+  position:absolute;top:14px;left:50%;transform:translateX(-50%);
+  font-size:12px;font-weight:400;color:var(--ink-soft);
+}
+.band{position:absolute;top:28px;height:14px;background:rgba(190,63,56,.14);border-radius:2px}
+.pin{position:absolute;top:0;transform:translateX(-50%);text-align:center;white-space:nowrap}
+.pin i{display:block;width:3px;height:34px;margin:0 auto;border-radius:2px;font-style:normal}
+.pin em{
+  display:block;font-style:normal;font-weight:700;font-size:19px;line-height:1.2;
+  letter-spacing:-.02em;
+}
+.pin small{display:block;font-size:12px;color:var(--ink-soft);font-weight:400}
+.pin.claim i{background:var(--claim)} .pin.claim em{color:var(--claim)}
+.pin.measured{top:auto;bottom:0}
+.pin.measured i{background:var(--measured)}
+.pin.measured em{color:var(--measured)}
+.gap-note{margin:22px 0 0;font-size:14.5px;color:var(--ink-soft)}
+
+/* 지표 행 */
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:1px;
+  background:var(--line);border:1px solid var(--line);border-radius:var(--radius);
+  overflow:hidden;margin-bottom:18px}
+.stat{background:var(--card);padding:14px 16px}
+.stat b{display:block;font-size:22px;font-weight:700;letter-spacing:-.02em}
+.stat span{font-size:13px;color:var(--ink-soft)}
+
+/* 리포트 본문 */
+.report{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:6px 26px 24px}
+.report h2{font-size:17px;font-weight:700;margin:26px 0 8px;padding-top:18px;border-top:1px solid var(--line)}
+.report h2:first-of-type{border-top:0;padding-top:0;margin-top:22px}
+.report ul{padding-left:20px;margin:8px 0}
+.report li{margin:5px 0}
+.report blockquote{margin:14px 0;padding:10px 14px;border-left:3px solid var(--line);
+  color:var(--ink-soft);font-size:14.5px}
+.report p{margin:8px 0}
+
+/* 의심 리뷰 */
+.flagged{margin-top:18px;background:var(--card);border:1px solid var(--line);
+  border-radius:var(--radius);padding:22px 24px}
+.flagged h2{font-size:17px;margin:0 0 14px}
+.fitem{padding:13px 0;border-top:1px solid var(--line)}
+.fitem:first-of-type{border-top:0;padding-top:0}
+.fquote{margin:0 0 6px}
+.freason{font-size:13.5px;color:var(--ink-soft);margin:0}
+.risk{display:inline-block;font-size:12px;font-weight:700;padding:1px 7px;
+  border-radius:4px;margin-right:8px;vertical-align:1px}
+.risk.높음{background:#F7E3E2;color:var(--alert)}
+.risk.중간{background:#FAEEDB;color:#8A6013}
+.risk.낮음{background:#E7EBF2;color:var(--ink-soft)}
+
+/* 상태 */
+.status{padding:18px 20px;border-radius:var(--radius);border:1px solid var(--line);
+  background:var(--card);color:var(--ink-soft)}
+.status.error{border-color:#E3B6B3;background:#FCF3F2;color:var(--alert)}
+.badge{display:inline-block;font-size:12.5px;padding:2px 9px;border-radius:99px;
+  border:1px solid var(--line);color:var(--ink-soft);margin-left:8px;vertical-align:2px}
+.trace{margin-top:18px;font-size:13.5px;color:var(--ink-soft)}
+.trace summary{cursor:pointer;font-weight:600;color:var(--ink)}
+.trace ol{padding-left:20px;margin:10px 0 0}
+.trace code{background:#EDF0F5;padding:1px 5px;border-radius:4px;font-size:12.5px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <h1>별점은 4.8인데,<br>리뷰를 읽어보면 몇 점일까</h1>
+  <p class="lede">쇼핑몰 리뷰를 그대로 복사해 붙여넣으세요. 본문만 보고 매긴 점수와 실제 별점을
+  나란히 놓고, 내용 없이 별점만 후한 리뷰를 찾아냅니다.</p>
+</header>
+
+<div class="panel">
+  <textarea id="input" placeholder="리뷰를 붙여넣으세요. 리뷰 사이는 줄바꿈으로 구분됩니다.
+
+★★★★★ 배송 빠르고 좋아요
+★★☆☆☆ 두 번 쓰고 고장났습니다"></textarea>
+  <div class="controls">
+    <button class="primary" id="run">리뷰 검수하기</button>
+    <button class="ghost" id="sample">예시 채우기</button>
+    <select id="method" aria-label="분석 방식">
+      <option value="auto">자동 (Claude 우선)</option>
+      <option value="lexicon">사전 기반 (API 키 없이)</option>
+    </select>
+    <span class="hint" id="count">0자</span>
+  </div>
+</div>
+
+<div id="status" hidden></div>
+<div id="result" hidden></div>
+
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const input = $("input"), statusBox = $("status"), result = $("result");
+
+const SAMPLE = `★★★★★ 좋아요
+★★★★★ 배송이 정말 빨라요 택배 하루만에 도착했고 포장도 꼼꼼했습니다
+★★★★★ 굿
+★★★★☆ 3주 정도 써봤는데 배터리가 하루 반 정도 갑니다. 무게가 조금 있어서 오래 들고 있으면 손목이 아픈 건 아쉬워요
+★★★★★ 사장님이 정말 친절하시고 사은품도 챙겨주셨어요 감사합니다
+★★★★★ 배송도 빠르고 제품 품질도 아주 만족스럽습니다 재구매 의사 있어요
+★★★★★ 배송도 빠르고 제품 품질도 아주 만족스럽습니다 재구매 의사 있어요
+★★★★★ 두 번 쓰고 고장났는데 교환도 안 되고 최악입니다 환불하고 싶어요
+★★★☆☆ 화면은 선명한데 스피커 소리가 작습니다. 가격 생각하면 감수할 만해요
+★★★★★ 강추합니다
+★★☆☆☆ 사이즈가 사진이랑 너무 달라요. 마감도 허접하고 실밥이 그대로 나와 있습니다
+★★★★★ 잘 받았어요`;
+
+input.addEventListener("input", () => {
+  $("count").textContent = input.value.length.toLocaleString() + "자";
+});
+
+$("sample").addEventListener("click", () => {
+  input.value = SAMPLE;
+  input.dispatchEvent(new Event("input"));
+  input.focus();
+});
+
+$("run").addEventListener("click", analyze);
+
+async function analyze() {
+  const text = input.value.trim();
+  if (!text) {
+    show("리뷰를 먼저 붙여넣어 주세요.", true);
+    return;
+  }
+  $("run").disabled = true;
+  result.hidden = true;
+  show("리뷰를 분리하고 감성을 채점하는 중입니다…");
+
+  try {
+    const res = await fetch("/api/analyze", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text, method: $("method").value })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.detail || "분석에 실패했습니다.");
+    statusBox.hidden = true;
+    render(data);
+  } catch (err) {
+    show(err.message, true);
+  } finally {
+    $("run").disabled = false;
+  }
+}
+
+function show(msg, isError) {
+  statusBox.hidden = false;
+  statusBox.className = "status" + (isError ? " error" : "");
+  statusBox.textContent = msg;
+}
+
+/* 1~5 눈금 위의 위치를 % 로 환산 */
+const pos = (v) => ((Math.min(5, Math.max(1, v)) - 1) / 4) * 100;
+
+function render(data) {
+  const c = data.credibility, s = data.sentiment;
+  const claim = c.claimed_avg_rating, measured = c.implied_avg_rating;
+  const trustColor = c.trust_score >= 70 ? "var(--ok)"
+                    : c.trust_score >= 45 ? "var(--claim)" : "var(--alert)";
+
+  const modeBadge = data.mode === "agent"
+    ? `<span class="badge">Claude 에이전트 · ${data.model}</span>`
+    : `<span class="badge">사전 기반 모드</span>`;
+
+  let html = `
+    <div class="verdict">
+      <div class="trust-row">
+        <span class="trust-num" style="color:${trustColor}">${c.trust_score}</span>
+        <span class="trust-of">/ 100 리뷰 신뢰도</span>${modeBadge}
+      </div>
+      <p>${esc(c.verdict)}.</p>
+      <div class="meter"><span style="width:${c.trust_score}%;background:${trustColor}"></span></div>
+    </div>`;
+
+  if (claim != null && measured != null) {
+    const a = pos(claim), b = pos(measured);
+    const left = Math.min(a, b), width = Math.abs(a - b);
+    html += `
+    <div class="gap-block">
+      <p class="gap-title">표시된 별점과 본문이 말하는 점수</p>
+      <div class="scale">
+        <div class="rail"></div>
+        ${[1,2,3,4,5].map(n => `<div class="tick" style="left:${pos(n)}%"><b>${n}</b></div>`).join("")}
+        <div class="band" style="left:${left}%;width:${width}%"></div>
+        <div class="pin claim" style="left:${a}%">
+          <em>${claim.toFixed(2)}</em><small>표시 별점</small><i></i>
+        </div>
+        <div class="pin measured" style="left:${b}%">
+          <i></i><em>${measured.toFixed(2)}</em><small>본문 환산</small>
+        </div>
+      </div>
+      <p class="gap-note">${gapSentence(c.overall_gap)}</p>
+    </div>`;
+  }
+
+  html += `
+    <div class="stats">
+      <div class="stat"><b>${c.total_reviews}</b><span>분석한 리뷰</span></div>
+      <div class="stat"><b>${c.flagged_count}</b><span>의심 리뷰</span></div>
+      <div class="stat"><b>${s.distribution["긍정"]} / ${s.distribution["부정"]}</b><span>긍정 / 부정</span></div>
+      <div class="stat"><b>${c.duplicate_clusters.length}</b><span>중복 묶음</span></div>
+    </div>`;
+
+  if (data.report) html += `<div class="report">${md(data.report)}</div>`;
+
+  if (c.flagged.length) {
+    html += `<div class="flagged"><h2>걸러야 할 리뷰 ${c.flagged_count}건</h2>` +
+      c.flagged.slice(0, 8).map(f => `
+        <div class="fitem">
+          <p class="fquote"><span class="risk ${f.risk}">${f.risk}</span>${esc(f.excerpt)}</p>
+          <p class="freason">${esc(f.reasons.join(" · "))}${
+            f.gap != null ? ` · 별점 ${f.rating} vs 본문 ${f.implied_rating}` : ""}</p>
+        </div>`).join("") + `</div>`;
+  }
+
+  if (data.trace && data.trace.length) {
+    html += `<details class="trace"><summary>도구 호출 기록 ${data.trace.length}회</summary><ol>` +
+      data.trace.map(t => `<li><code>${esc(t.tool)}</code> — ${esc(t.summary)}</li>`).join("") +
+      `</ol></details>`;
+  }
+
+  result.innerHTML = html;
+  result.hidden = false;
+  result.scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function gapSentence(gap) {
+  if (gap == null) return "별점 정보가 없어 괴리를 계산하지 못했습니다.";
+  if (gap >= 0.7) return `별점이 본문 내용보다 ${gap.toFixed(2)}점 후합니다. 숫자만 보고 판단하면 실제보다 좋은 상품으로 착각하기 쉽습니다.`;
+  if (gap >= 0.3) return `별점이 본문보다 ${gap.toFixed(2)}점 정도 후하지만, 흔한 수준의 차이입니다.`;
+  if (gap <= -0.3) return `본문 내용이 별점보다 오히려 좋습니다. 박하게 주는 구매자가 많다는 뜻입니다.`;
+  return "별점과 본문 내용이 대체로 일치합니다.";
+}
+
+const esc = (t) => String(t ?? "").replace(/[&<>"]/g, m =>
+  ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[m]));
+
+/* 리포트용 최소 마크다운 변환 */
+function md(src) {
+  const lines = esc(src).split("\n");
+  let out = "", inList = false;
+  const close = () => { if (inList) { out += "</ul>"; inList = false; } };
+  for (let ln of lines) {
+    ln = ln.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+    if (/^#{2,3}\s/.test(ln)) { close(); out += `<h2>${ln.replace(/^#{2,3}\s/, "")}</h2>`; }
+    else if (/^[-*]\s/.test(ln)) {
+      if (!inList) { out += "<ul>"; inList = true; }
+      out += `<li>${ln.replace(/^[-*]\s/, "")}</li>`;
+    }
+    else if (/^&gt;\s?/.test(ln)) { close(); out += `<blockquote>${ln.replace(/^&gt;\s?/, "")}</blockquote>`; }
+    else if (ln.trim()) { close(); out += `<p>${ln}</p>`; }
+    else close();
+  }
+  close();
+  return out;
+}
+</script>
+</body>
+</html>
