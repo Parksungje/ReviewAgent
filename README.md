@@ -103,7 +103,7 @@ cp .env.example .env
 
 ```env
 ANTHROPIC_API_KEY=sk-ant-...
-MODEL=claude-sonnet-5
+MODEL=claude-sonnet-5-5
 ```
 
 키를 안 넣으면 `/health`의 `llm_enabled`가 `false`가 되고, 사전 기반 모드로 돈다.
@@ -127,7 +127,7 @@ uvicorn app.main:app --reload --port 8000
 {
   "status": "ok",
   "llm_enabled": true,
-  "model": "claude-sonnet-5",
+  "model": "claude-sonnet-5-5",
   "tools": ["classify_reviews", "score_sentiment", "detect_rating_gap"]
 }
 ```
@@ -156,7 +156,7 @@ curl -X POST http://localhost:8000/api/analyze \
 ```jsonc
 {
   "mode": "agent",              // agent | pipeline
-  "model": "claude-sonnet-5",
+  "model": "claude-sonnet-5-5",
   "report": "## 한 줄 요약\n...", // 마크다운 리포트
   "trace": [                     // 도구 호출 기록
     {"tool": "classify_reviews", "args": {}, "summary": "리뷰 12건 분리, ..."}

@@ -11,8 +11,9 @@ agent.py를 건드릴 필요가 없게 하려고 이 구조를 썼다.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 
 
 @dataclass

@@ -10,6 +10,7 @@ API 키가 없으면 run_pipeline()으로 내려간다. 이 경우 도구 호출
 
 from __future__ import annotations
 
+import json
 import logging
 
 from app.config import settings
@@ -168,7 +169,7 @@ def run_pipeline(raw_text: str, reason: str = "") -> dict:
 
 def _render_offline_report(ctx: AnalysisContext) -> str:
     """LLM 없이 만드는 최소한의 리포트."""
-    c, s, cr = ctx.classified, ctx.sentiment, ctx.credibility
+    s, cr = ctx.sentiment, ctx.credibility
     lines = [
         "## 한 줄 요약",
         f"리뷰 {cr['total_reviews']}건 분석, 신뢰도 {cr['trust_score']}점. {cr['verdict']}.",
@@ -202,8 +203,6 @@ def _render_offline_report(ctx: AnalysisContext) -> str:
 
 
 def _jsonify(obj) -> str:
-    import json
-
     return json.dumps(obj, ensure_ascii=False, default=str)
 
 

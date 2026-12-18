@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
@@ -38,7 +39,7 @@ app = FastAPI(
 
 class AnalyzeRequest(BaseModel):
     text: str = Field(..., description="붙여넣은 리뷰 원문")
-    method: str = Field("auto", description="auto | llm | lexicon")
+    method: Literal["auto", "llm", "lexicon"] = Field("auto", description="분석 방식")
 
 
 @app.get("/health")
@@ -56,8 +57,7 @@ def list_tools() -> dict:
     return {"count": len(registry.names()), "tools": registry.schemas()}
 
 
-@app.post("/api/analyze")
-def analyze(req: AnalyzeRequest) -> dict:
+def _validated_text(req: AnalyzeRequest) -> str:
     text = (req.text or "").strip()
     if not text:
         raise HTTPException(status_code=400, detail="리뷰 텍스트가 비어 있습니다.")
@@ -66,6 +66,12 @@ def analyze(req: AnalyzeRequest) -> dict:
             status_code=413,
             detail=f"입력이 너무 깁니다. {settings.max_chars}자 이하로 줄여주세요.",
         )
+    return text
+
+
+@app.post("/api/analyze")
+def analyze(req: AnalyzeRequest) -> dict:
+    text = _validated_text(req)
     if req.method == "lexicon":
         return run_pipeline(text, reason="사용자가 lexicon 모드를 선택했습니다")
     return run_agent(text)
@@ -73,10 +79,7 @@ def analyze(req: AnalyzeRequest) -> dict:
 
 @app.post("/api/pipeline")
 def pipeline(req: AnalyzeRequest) -> dict:
-    text = (req.text or "").strip()
-    if not text:
-        raise HTTPException(status_code=400, detail="리뷰 텍스트가 비어 있습니다.")
-    return run_pipeline(text, reason="파이프라인 엔드포인트 직접 호출")
+    return run_pipeline(_validated_text(req), reason="파이프라인 엔드포인트 직접 호출")
 
 
 @app.get("/")

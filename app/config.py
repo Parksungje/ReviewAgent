@@ -38,7 +38,7 @@ _load_dotenv()
 @dataclass
 class Settings:
     api_key: str = field(default_factory=lambda: os.getenv("ANTHROPIC_API_KEY", ""))
-    model: str = field(default_factory=lambda: os.getenv("MODEL", "claude-sonnet-5"))
+    model: str = field(default_factory=lambda: os.getenv("MODEL", "claude-sonnet-5-5"))
     max_reviews: int = field(default_factory=lambda: int(os.getenv("MAX_REVIEWS", "200")))
     max_chars: int = field(default_factory=lambda: int(os.getenv("MAX_CHARS", "60000")))
     max_agent_turns: int = field(default_factory=lambda: int(os.getenv("MAX_AGENT_TURNS", "8")))
