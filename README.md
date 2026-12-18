@@ -81,8 +81,8 @@
 ### 1. 내려받기
 
 ```bash
-git clone https://github.com/<본인계정>/review-credibility-agent.git
-cd review-credibility-agent
+git clone https://github.com/Parksungje/reviewagent.git
+cd reviewagent
 ```
 
 ### 2. 가상환경과 패키지
@@ -176,7 +176,7 @@ LLM 없이 도구 3종만 정해진 순서로 실행한다. API 키가 없거나
 ## 프로젝트 구조
 
 ```
-review-credibility-agent/
+reviewagent/
 ├── app/
 │   ├── main.py            FastAPI 엔드포인트
 │   ├── agent.py           에이전트 루프 (tool use 라운드트립) + 폴백 파이프라인
