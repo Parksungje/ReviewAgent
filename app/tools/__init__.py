@@ -91,7 +91,7 @@ def _sentiment(ctx: AnalysisContext, method: str = "auto") -> dict:
             "error": "아직 리뷰가 분리되지 않았습니다. classify_reviews를 먼저 호출하세요."
         }
 
-    result = score_sentiment(ctx.classified["reviews"], method=method)
+    result = score_sentiment(ctx.classified["reviews"], method=method, llm=ctx.llm)
     ctx.sentiment = result
     ctx.log("score_sentiment", {"method": method},
             f"{result['method']} 방식으로 채점, 평균 환산별점 {result['avg_implied_rating']}")

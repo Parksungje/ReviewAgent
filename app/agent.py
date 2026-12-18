@@ -2,20 +2,19 @@
 
 Claude에게 도구 3개를 쥐여주고, 모델이 스스로 순서를 정해 호출하게 한다.
 stop_reason이 "tool_use"인 동안 루프를 돌면서 도구를 실행하고 tool_result를
-돌려주는, 표준적인 tool use 라운드트립이다.
-
-API 키가 없으면 run_pipeline()으로 내려간다. 이 경우 도구 호출 순서는
-코드가 고정하므로 '에이전트'는 아니지만, 도구 3종의 동작은 그대로 확인할 수 있다.
+돌려주는, 표준적인 tool use 라운드트립이다. API 호출이 실패하면 주입받은
+파이프라인으로 내려간다.
 """
 
 from __future__ import annotations
 
-import json
 import logging
 
-from app.config import settings
-from app.registry import AnalysisContext
-from app.tools import registry  # noqa: F401  (임포트 시 도구가 등록된다)
+from app.config import Settings
+from app.llm import LlmClient, response_text
+from app.pipeline import ReviewPipeline
+from app.registry import AnalysisContext, ToolRegistry
+from app.serialization import analysis_result, to_json
 
 logger = logging.getLogger(__name__)
 
@@ -56,172 +55,71 @@ detect_rating_gap이 잡아낸 의심 리뷰를 최대 5건, 왜 의심스러운
 - 특정 리뷰 작성자를 조작범으로 단정하지 않는다. "패턴상 의심스럽다"까지만 말한다.
 """
 
+USER_PROMPT = (
+    "아래 리뷰들을 분석해줘. 리뷰 원문은 서버가 이미 들고 있으니 "
+    "도구를 호출해서 읽으면 된다.\n\n(총 {length}자)"
+)
+TURN_LIMIT_REPORT = "분석이 제한 턴 수 안에 끝나지 않았습니다. 아래 도구 결과를 참고하세요."
 
-def run_agent(raw_text: str, max_turns: int | None = None) -> dict:
-    """Claude가 도구를 선택하며 분석을 수행한다."""
-    if not settings.llm_enabled:
-        return run_pipeline(raw_text, reason="ANTHROPIC_API_KEY가 설정되지 않았습니다")
 
-    try:
-        import anthropic
-    except ImportError:
-        return run_pipeline(raw_text, reason="anthropic 패키지가 설치되지 않았습니다")
+class ReviewAgent:
+    def __init__(
+        self,
+        llm: LlmClient,
+        tools: ToolRegistry,
+        settings: Settings,
+        fallback: ReviewPipeline,
+    ) -> None:
+        self._llm = llm
+        self._tools = tools
+        self._settings = settings
+        self._fallback = fallback
 
-    ctx = AnalysisContext(raw_text=raw_text[: settings.max_chars])
-    client = anthropic.Anthropic(api_key=settings.api_key)
-    tools = registry.schemas()
+    def run(self, raw_text: str, max_turns: int | None = None) -> dict:
+        ctx = AnalysisContext(raw_text=raw_text[: self._settings.max_chars], llm=self._llm)
+        messages: list[dict] = [
+            {"role": "user", "content": USER_PROMPT.format(length=len(ctx.raw_text))}
+        ]
+        turns = max_turns or self._settings.max_agent_turns
 
-    messages: list[dict] = [
-        {
-            "role": "user",
-            "content": (
-                "아래 리뷰들을 분석해줘. 리뷰 원문은 서버가 이미 들고 있으니 "
-                "도구를 호출해서 읽으면 된다.\n\n"
-                f"(총 {len(ctx.raw_text)}자)"
-            ),
-        }
-    ]
+        for turn in range(turns):
+            try:
+                response = self._llm.create(
+                    max_tokens=4096,
+                    system=SYSTEM_PROMPT,
+                    tools=self._tools.schemas(),
+                    tool_choice={"type": "auto", "disable_parallel_tool_use": True},
+                    messages=messages,
+                )
+            except Exception as exc:  # noqa: BLE001
+                logger.exception("Claude 호출 실패")
+                return self._fallback.run(raw_text, reason=f"API 호출 실패: {exc}")
 
-    turns = max_turns or settings.max_agent_turns
-    report = ""
+            messages.append({"role": "assistant", "content": response.content})
+            if response.stop_reason != "tool_use":
+                return self._result(ctx, response_text(response))
 
-    for turn in range(turns):
-        try:
-            response = client.messages.create(
-                model=settings.model,
-                max_tokens=4096,
-                system=SYSTEM_PROMPT,
-                tools=tools,
-                tool_choice={"type": "auto", "disable_parallel_tool_use": True},
-                messages=messages,
-            )
-        except Exception as exc:  # noqa: BLE001
-            logger.exception("Claude 호출 실패")
-            return run_pipeline(raw_text, reason=f"API 호출 실패: {exc}")
+            messages.append({"role": "user", "content": self._run_tools(ctx, response, turn)})
 
-        messages.append({"role": "assistant", "content": response.content})
+        logger.warning("최대 턴(%s) 도달", turns)
+        return self._result(ctx, TURN_LIMIT_REPORT)
 
-        if response.stop_reason != "tool_use":
-            report = "".join(b.text for b in response.content if b.type == "text")
-            break
-
-        tool_results = []
+    def _run_tools(self, ctx: AnalysisContext, response, turn: int) -> list[dict]:
+        results = []
         for block in response.content:
             if block.type != "tool_use":
                 continue
             logger.info("[turn %s] 도구 호출: %s %s", turn, block.name, block.input)
-            result = registry.call(block.name, ctx, dict(block.input or {}))
-            tool_results.append(
+            result = self._tools.call(block.name, ctx, dict(block.input or {}))
+            results.append(
                 {
                     "type": "tool_result",
                     "tool_use_id": block.id,
-                    "content": _jsonify(result),
+                    "content": to_json(result),
                     **({"is_error": True} if "error" in result else {}),
                 }
             )
-        messages.append({"role": "user", "content": tool_results})
-    else:
-        logger.warning("최대 턴(%s) 도달", turns)
-        report = "분석이 제한 턴 수 안에 끝나지 않았습니다. 아래 도구 결과를 참고하세요."
+        return results
 
-    return {
-        "mode": "agent",
-        "model": settings.model,
-        "report": report,
-        "trace": ctx.trace,
-        "classified": _public(ctx.classified),
-        "sentiment": ctx.sentiment,
-        "credibility": ctx.credibility,
-    }
-
-
-def run_pipeline(raw_text: str, reason: str = "") -> dict:
-    """LLM 없이 도구 3종을 정해진 순서로 실행한다 (폴백 / 오프라인 데모)."""
-    from app.tools.classify import classify_reviews
-    from app.tools.credibility import detect_rating_gap
-    from app.tools.sentiment import score_sentiment
-
-    ctx = AnalysisContext(raw_text=raw_text[: settings.max_chars])
-    ctx.classified = classify_reviews(ctx.raw_text)
-    ctx.classified["reviews"] = ctx.classified["reviews"][: settings.max_reviews]
-    ctx.classified["count"] = len(ctx.classified["reviews"])
-    ctx.log("classify_reviews", {}, f"리뷰 {ctx.classified['count']}건 분리")
-
-    ctx.sentiment = score_sentiment(ctx.classified["reviews"], method="lexicon")
-    ctx.log("score_sentiment", {"method": "lexicon"}, "사전 기반 채점")
-
-    # 사전 방식은 문맥을 못 읽어 감성을 실제보다 낮게 매기는 경향이 있다.
-    # 같은 기준(1.5)을 쓰면 멀쩡한 호평까지 괴리로 잡히므로 2.0으로 완화한다.
-    ctx.credibility = detect_rating_gap(ctx.classified, ctx.sentiment, gap_threshold=2.0)
-    ctx.log("detect_rating_gap", {}, f"신뢰도 {ctx.credibility['trust_score']}점")
-
-    return {
-        "mode": "pipeline",
-        "model": None,
-        "fallback_reason": reason,
-        "report": _render_offline_report(ctx),
-        "trace": ctx.trace,
-        "classified": _public(ctx.classified),
-        "sentiment": ctx.sentiment,
-        "credibility": ctx.credibility,
-    }
-
-
-def _render_offline_report(ctx: AnalysisContext) -> str:
-    """LLM 없이 만드는 최소한의 리포트."""
-    s, cr = ctx.sentiment, ctx.credibility
-    lines = [
-        "## 한 줄 요약",
-        f"리뷰 {cr['total_reviews']}건 분석, 신뢰도 {cr['trust_score']}점. {cr['verdict']}.",
-        "",
-        "## 별점 vs 실제 내용",
-        f"- 표시 평균 별점: {cr['claimed_avg_rating'] if cr['claimed_avg_rating'] is not None else '별점 정보 없음'}",
-        f"- 본문 환산 별점: {cr['implied_avg_rating']}",
-        f"- 차이: {cr['overall_gap'] if cr['overall_gap'] is not None else '계산 불가'}",
-        "",
-        "## 감성 분포",
-        f"긍정 {s['distribution']['긍정']} / 중립 {s['distribution']['중립']} / 부정 {s['distribution']['부정']}",
-    ]
-    if s.get("top_pros"):
-        lines += ["", "## 장점 (사전 매칭 기준)",
-                  ", ".join(f"{w}({n})" for w, n in s["top_pros"])]
-    if s.get("top_cons"):
-        lines += ["", "## 단점 (사전 매칭 기준)",
-                  ", ".join(f"{w}({n})" for w, n in s["top_cons"])]
-
-    # 의심 리뷰 목록은 화면이 따로 카드로 렌더링하므로 여기서는 건수만 적는다.
-    lines += ["", "## 걸러야 할 리뷰",
-              f"{cr['flagged_count']}건이 걸렸습니다. 아래 목록에서 확인하세요."
-              if cr["flagged"] else "특별히 걸러낼 리뷰는 없습니다."]
-
-    lines += [
-        "",
-        "> API 키 없이 사전 기반으로 분석한 결과입니다. "
-        "문맥을 읽지 못하므로 반어법·비교 문장에서 오차가 큽니다.",
-    ]
-    return "\n".join(lines)
-
-
-def _jsonify(obj) -> str:
-    return json.dumps(obj, ensure_ascii=False, default=str)
-
-
-def _public(classified: dict | None) -> dict | None:
-    """응답에서 리뷰 원문 전체를 빼고 요약만 남긴다."""
-    if not classified:
-        return None
-    return {
-        "count": classified["count"],
-        "avg_rating": classified["avg_rating"],
-        "rating_coverage": classified["rating_coverage"],
-        "rating_histogram": classified["rating_histogram"],
-        "reviews": [
-            {
-                "id": r["id"],
-                "rating": r["rating"],
-                "aspects": r["aspects"],
-                "excerpt": r["body"][:80],
-            }
-            for r in classified["reviews"]
-        ],
-    }
+    def _result(self, ctx: AnalysisContext, report: str) -> dict:
+        return analysis_result(ctx, "agent", report, model=self._llm.model)

@@ -25,6 +25,7 @@ class AnalysisContext:
     sentiment: dict | None = None
     credibility: dict | None = None
     trace: list[dict] = field(default_factory=list)
+    llm: Any = None
 
     def log(self, name: str, args: dict, summary: str) -> None:
         self.trace.append({"tool": name, "args": args, "summary": summary})

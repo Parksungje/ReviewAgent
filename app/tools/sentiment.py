@@ -18,7 +18,7 @@ import json
 import logging
 import re
 
-from app.config import settings
+from app.llm import LlmClient, response_text
 
 logger = logging.getLogger(__name__)
 
@@ -121,29 +121,20 @@ def _strip_code_fence(text: str) -> str:
     return text.strip()
 
 
-def _llm_score(reviews: list[dict]) -> list[dict] | None:
+def _llm_score(reviews: list[dict], llm: LlmClient | None) -> list[dict] | None:
     """Claude에게 배치로 채점을 맡긴다. 실패하면 None."""
-    if not settings.api_key:
-        return None
-
-    try:
-        import anthropic
-    except ImportError:  # pragma: no cover
-        logger.warning("anthropic 패키지가 없어 lexicon으로 대체합니다.")
+    if llm is None:
         return None
 
     payload = [{"id": r["id"], "text": r["body"][:600]} for r in reviews]
 
     try:
-        client = anthropic.Anthropic(api_key=settings.api_key)
-        response = client.messages.create(
-            model=settings.model,
+        response = llm.create(
             max_tokens=4096,
             system=_LLM_SYSTEM,
             messages=[{"role": "user", "content": json.dumps(payload, ensure_ascii=False)}],
         )
-        text = "".join(b.text for b in response.content if b.type == "text")
-        parsed = json.loads(_strip_code_fence(text))
+        parsed = json.loads(_strip_code_fence(response_text(response)))
         if not isinstance(parsed, list):
             raise ValueError("배열이 아님")
         return parsed
@@ -155,19 +146,22 @@ def _llm_score(reviews: list[dict]) -> list[dict] | None:
 # ------------------------------------------------------------ 도구 본체
 
 
-def score_sentiment(reviews: list[dict], method: str = "auto") -> dict:
+def score_sentiment(
+    reviews: list[dict], method: str = "auto", llm: LlmClient | None = None
+) -> dict:
     """리뷰 목록에 감성 점수를 매긴다.
 
     Args:
         reviews: classify_reviews가 만든 리뷰 목록
         method: "auto"(LLM 우선) | "llm" | "lexicon"
+        llm: 채점에 쓸 LLM 클라이언트. 없으면 lexicon으로 채점한다.
     """
     if not reviews:
         return {"method": "none", "scores": [], "avg_score": 0.0, "avg_implied_rating": None}
 
     llm_result = None
     if method in ("auto", "llm"):
-        llm_result = _llm_score(reviews)
+        llm_result = _llm_score(reviews, llm)
 
     scores: list[dict] = []
     used = "lexicon"

@@ -179,7 +179,13 @@ LLM 없이 도구 3종만 정해진 순서로 실행한다. API 키가 없거나
 reviewagent/
 ├── app/
 │   ├── main.py            FastAPI 엔드포인트
-│   ├── agent.py           에이전트 루프 (tool use 라운드트립) + 폴백 파이프라인
+│   ├── container.py       의존성 조립 (LLM 클라이언트, 에이전트, 파이프라인)
+│   ├── service.py         분석 방식 선택 (에이전트 / 파이프라인 폴백)
+│   ├── agent.py           ReviewAgent: tool use 라운드트립
+│   ├── pipeline.py        ReviewPipeline: LLM 없이 도구 3종 순차 실행
+│   ├── llm.py             LlmClient 추상화와 Anthropic 구현
+│   ├── report.py          오프라인 리포트 렌더링
+│   ├── serialization.py   응답 직렬화
 │   ├── registry.py        도구 레지스트리, AnalysisContext
 │   ├── config.py          .env 로더
 │   └── tools/
@@ -188,7 +194,7 @@ reviewagent/
 │       ├── sentiment.py   도구 2
 │       └── credibility.py 도구 3
 ├── web/index.html         단일 페이지 UI
-├── tests/test_tools.py    도구 단위 테스트 19개
+├── tests/                 도구 단위 테스트, 가짜 LLM으로 돌리는 에이전트 테스트
 └── docs/                  개발일지, 후기, 블로그 초고
 ```
 
@@ -216,8 +222,8 @@ Claude ── stop_reason: "tool_use" ──→ registry.call(도구명, ctx, ar
 pytest -v
 ```
 
-19개 전부 API 키 없이 통과해야 한다. 별점 추출 형식, 리뷰 분리, 부정어 처리,
-중복 탐지, 신뢰도 범위를 검증한다.
+23개 전부 API 키 없이 통과해야 한다. 별점 추출 형식, 리뷰 분리, 부정어 처리,
+중복 탐지, 신뢰도 범위와 함께, 가짜 LLM 클라이언트로 에이전트 루프·폴백·모드 선택을 검증한다.
 
 ---
 

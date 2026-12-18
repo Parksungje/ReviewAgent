@@ -19,8 +19,8 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from app.agent import run_agent, run_pipeline
 from app.config import settings
+from app.container import build_service
 from app.tools import registry
 
 logging.basicConfig(
@@ -29,6 +29,8 @@ logging.basicConfig(
 )
 
 WEB_DIR = Path(__file__).resolve().parent.parent / "web"
+
+service = build_service(settings, registry)
 
 app = FastAPI(
     title="리뷰 감성 분석 에이전트",
@@ -46,8 +48,8 @@ class AnalyzeRequest(BaseModel):
 def health() -> dict:
     return {
         "status": "ok",
-        "llm_enabled": settings.llm_enabled,
-        "model": settings.model if settings.llm_enabled else None,
+        "llm_enabled": service.llm_enabled,
+        "model": settings.model if service.llm_enabled else None,
         "tools": registry.names(),
     }
 
@@ -71,15 +73,12 @@ def _validated_text(req: AnalyzeRequest) -> str:
 
 @app.post("/api/analyze")
 def analyze(req: AnalyzeRequest) -> dict:
-    text = _validated_text(req)
-    if req.method == "lexicon":
-        return run_pipeline(text, reason="사용자가 lexicon 모드를 선택했습니다")
-    return run_agent(text)
+    return service.analyze(_validated_text(req), req.method)
 
 
 @app.post("/api/pipeline")
 def pipeline(req: AnalyzeRequest) -> dict:
-    return run_pipeline(_validated_text(req), reason="파이프라인 엔드포인트 직접 호출")
+    return service.run_pipeline(_validated_text(req))
 
 
 @app.get("/")
